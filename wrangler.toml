@@ -16,7 +16,7 @@ enabled = true
 [[d1_databases]]
 binding = "DB"
 database_name = "authlogin"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "52853e7a-8548-4bd8-943f-d64ae7bc543b"
 
 # ------------------------------------------------------------
 #  环境变量
