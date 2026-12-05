@@ -1,0 +1,71 @@
+import sqlite3, re, os, html, sys
+
+DB = 'file:/data/data/com.ai.assistance.operit/databases/app_database?mode=ro'
+CHAT = '491a1ea4-538c-47ae-9d89-33ed4a604f17'
+ROOT = '/storage/emulated/0/workerspace/中心账号'
+PREFIX = '/storage/emulated/0/workerspace/中心账号/'
+
+c = sqlite3.connect(DB, uri=True)
+rows = list(c.execute(
+    "select messageId,sender,content,orderIndex from messages where chatId=? order by orderIndex",
+    (CHAT,)))
+print('rows', len(rows))
+
+TOOL_RE = re.compile(r'<tool_([A-Za-z0-9]+)\s+name="([a-zA-Z_]+)">(.*?)</tool_\1>', re.S)
+PARAM_RE = re.compile(r'<param\s+name="([^"]+)">(.*?)</param>', re.S)
+
+
+def unesc(s):
+    s = s.replace('"', '"').replace(''', "'")
+    s = s.replace('&lt;', '<').replace('&gt;', '>').replace('&amp;', '&')
+    return s
+
+
+ops = []
+for r in rows:
+    content = r[2] or ''
+    for m in TOOL_RE.finditer(content):
+        name = m.group(2)
+        body = m.group(3)
+        params = {}
+        for pm in PARAM_RE.finditer(body):
+            params[pm.group(1)] = unesc(pm.group(2))
+        ops.append((name, params))
+
+print('ops', len(ops))
+from collections import Counter
+print(Counter(n for n, p in ops))
+
+files = {}
+log = []
+for name, p in ops:
+    path = p.get('path', '')
+    if not path.startswith(PREFIX):
+        continue
+    rel = path[len(PREFIX):]
+    if name == 'create_file':
+        files[rel] = p.get('new', '')
+        log.append(('W', rel, len(files[rel])))
+    elif name == 'edit_file':
+        old = p.get('old', '')
+        new = p.get('new', '')
+        cur = files.get(rel)
+        if cur is None:
+            log.append(('MISS', rel, 0))
+            continue
+        if old and old in cur:
+            files[rel] = cur.replace(old, new, 1)
+            log.append(('E', rel, len(files[rel])))
+        else:
+            log.append(('NOMATCH', rel, 0))
+    elif name == 'append_file':
+        files[rel] = files.get(rel, '') + p.get('content', '')
+        log.append(('A', rel, len(files[rel])))
+
+for l in log:
+    print(l)
+
+import json
+with open('/tmp/files.json', 'w') as f:
+    json.dump(files, f)
+print('total files', len(files))

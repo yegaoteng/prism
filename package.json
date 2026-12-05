@@ -1,0 +1,17 @@
+{
+  "name": "authlogin",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Auth Login - 单点账号授权中心，部署在 Cloudflare Workers + D1",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init": "wrangler d1 execute authlogin --remote --file=./schema.sql",
+    "db:init:local": "wrangler d1 execute authlogin --local --file=./schema.sql",
+    "tail": "wrangler tail"
+  },
+  "devDependencies": {
+    "wrangler": "^3.90.0"
+  }
+}

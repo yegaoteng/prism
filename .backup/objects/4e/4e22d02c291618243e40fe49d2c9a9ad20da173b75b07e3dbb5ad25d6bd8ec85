@@ -1,0 +1,71 @@
+import os, re, json, sqlite3
+
+DB = 'file:/data/data/com.ai.assistance.operit/databases/app_database?mode=ro'
+CHAT = '491a1ea4-538c-47ae-9d89-33ed4a604f17'
+OUT = '/tmp/rebuild/files'
+
+c = sqlite3.connect(DB, uri=True)
+rows = list(c.execute('select content from messages where chatId=? order by orderIndex', (CHAT,)))
+
+
+def unesc(s):
+    return (s.replace('"', '"').replace(''', "'")
+             .replace('&lt;', '<').replace('&gt;', '>').replace('&amp;', '&'))
+
+
+TAG = re.compile(r'<tool_([A-Za-z0-9]+)\s+name="([A-Za-z_]+)">')
+PARAM = re.compile(r'<param\s+name="([A-Za-z_]+)">(.*?)</param>', re.S)
+
+ops = []
+for (content,) in rows:
+    content = content or ''
+    pos = 0
+    while True:
+        m = TAG.search(content, pos)
+        if not m:
+            break
+        tid, name = m.group(1), m.group(2)
+        end = '</tool_%s>' % tid
+        e = content.find(end, m.end())
+        body = content[m.end(): e if e >= 0 else len(content)]
+        ops.append((name, {a: unesc(b) for a, b in PARAM.findall(body)}))
+        pos = (e + len(end)) if e >= 0 else len(content)
+
+paths = [p['path'] for n, p in ops if (p.get('path') or '').startswith('/storage/emulated/0/')]
+PREFIX = '/'.join(paths[0].split('/')[:6]) + '/'
+print('prefix tails:', PREFIX.split('/')[-2:], 'ops:', len(ops))
+
+files = {}
+log = []
+for name, p in ops:
+    path = p.get('path') or ''
+    if not path.startswith(PREFIX):
+        continue
+    rel = path[len(PREFIX):]
+    if name in ('create_file', 'replace_file', 'write_file'):
+        files[rel] = p.get('new', '')
+        log.append('W %s %d' % (rel, len(files[rel])))
+    elif name == 'edit_file':
+        cur = files.get(rel)
+        if cur is None:
+            log.append('MISS %s' % rel)
+            continue
+        old, new = p.get('old', ''), p.get('new', '')
+        if old and old in cur:
+            files[rel] = cur.replace(old, new, 1)
+            log.append('E %s %d' % (rel, len(files[rel])))
+        else:
+            log.append('NOMATCH %s oldlen=%d' % (rel, len(old)))
+
+for rel, body in files.items():
+    full = os.path.join(OUT, rel)
+    d = os.path.dirname(full)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    with open(full, 'w') as f:
+        f.write(body)
+
+open('/tmp/rebuild/log.txt', 'w').write('\n'.join(log))
+print('files:', len(files))
+for rel in sorted(files):
+    print(' ', rel, len(files[rel]))
