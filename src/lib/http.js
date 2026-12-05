@@ -163,11 +163,11 @@ export async function readForm(request) {
 }
 
 export function siteOrigin(request, env) {
-  const custom = String(env.SITE_URL || '').trim().replace(/\/+$/, '');
-  if (custom) return custom;
-  return new URL(request.url).origin;
+  const raw = String(env.SITE_URL || '').trim().replace(/\/+$/, '');
+  if (!raw) return new URL(request.url).origin;
+  // 允许只填域名（如 auth.example.com），自动补全协议，避免生成非法回调地址
+  return /^https?:\/\//i.test(raw) ? raw : 'https://' + raw;
 }
-
 export function safeRedirectUri(uri, whitelist) {
   const list = String(whitelist || '')
     .split(/[\n,]+/)

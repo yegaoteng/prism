@@ -128,7 +128,7 @@ export function authorizePage({ user, site, app, params, scopeList }) {
     state: params.state,
   })};
 
-  const go = async (action) => {
+  const goConfirm = async (action) => {
     hideMsg(msg);
     const btn = action === 'allow' ? $('#allowBtn') : $('#denyBtn');
     const other = action === 'allow' ? $('#denyBtn') : $('#allowBtn');
@@ -140,15 +140,17 @@ export function authorizePage({ user, site, app, params, scopeList }) {
       body: JSON.stringify({ ...payload, action }),
     });
     if (data.ok && data.redirect) {
-      location.href = data.redirect;
+      // 跨域跳回第三方项目：先跑进度条再离开
+      window.pbarStart();
+      setTimeout(() => { location.href = data.redirect; }, 380);
     } else {
       btn.disabled = false; other.disabled = false; btn.textContent = old;
       showMsg(msg, data.error || '操作失败，请重试');
     }
   };
 
-  $('#allowBtn').addEventListener('click', () => go('allow'));
-  $('#denyBtn').addEventListener('click', () => go('deny'));
+  $('#allowBtn').addEventListener('click', () => goConfirm('allow'));
+  $('#denyBtn').addEventListener('click', () => goConfirm('deny'));
 })();
 </script>
 ${footer(site)}`;

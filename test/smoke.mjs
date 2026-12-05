@@ -399,6 +399,63 @@ res = await call('/api/me');
 j = await res.json();
 assert(j.user.email === 'newbox@gmail.com', '/api/me 反映新邮箱');
 
+/* ---------- 18. 验证码登录 ---------- */
+log('\n[17] 验证码登录');
+await call('/api/logout', { method: 'POST' });
+res = await call('/api/me');
+assert(res.status === 401, '登出后会话失效');
+
+capturedCode = '';
+res = await call('/api/login/send-code', { method: 'POST', body: { email: 'newbox@gmail.com' } });
+j = await res.json();
+assert(j.ok, '登录验证码发送成功', JSON.stringify(j));
+assert(capturedCode.length === 6, '捕获登录验证码邮件', capturedCode);
+
+res = await call('/api/login/code', { method: 'POST', body: { email: 'newbox@gmail.com', code: '000000' } });
+j = await res.json();
+assert(!j.ok, '错误验证码无法登录', JSON.stringify(j));
+
+res = await call('/api/login/send-code', { method: 'POST', body: { email: 'nobody@gmail.com' } });
+j = await res.json();
+assert(!j.ok && j.error.includes('未注册'), '未注册邮箱拒绝发码', JSON.stringify(j));
+
+res = await call('/api/login/code', { method: 'POST', body: { email: 'newbox@gmail.com', code: capturedCode } });
+j = await res.json();
+assert(j.ok, '正确验证码登录成功', JSON.stringify(j));
+assert((res.headers.get('Set-Cookie') || '').includes('al_session'), '验证码登录下发会话');
+
+res = await call('/api/me');
+j = await res.json();
+assert(j.ok && j.user.email === 'newbox@gmail.com', '验证码登录后会话有效');
+
+res = await call('/api/login/code', { method: 'POST', body: { email: 'newbox@gmail.com', code: capturedCode } });
+j = await res.json();
+assert(!j.ok, '验证码不可重复使用', JSON.stringify(j));
+
+/* ---------- 19. 页面文案检查 ---------- */
+log('\n[18] 页面文案');
+await call('/api/logout', { method: 'POST' });
+res = await call('/');
+html = await res.text();
+assert(!html.includes('Cloudflare'), '首页不含 Cloudflare 字样');
+assert(!html.includes('Powered by'), '页脚不含 Powered by');
+assert(!html.includes('四条命令'), '首页不含接入教程介绍');
+assert(html.includes('pbarStart') && html.includes('#__pbar'), '页面注入彩色进度条');
+
+res = await call('/login');
+html = await res.text();
+assert(html.includes('验证码登录'), '登录页有验证码登录入口');
+assert(!html.includes('还没有账号'), '登录页移除「还没有账号」提示');
+
+res = await call('/login?tab=code');
+html = await res.text();
+assert(/class="step on" id="step-code"/.test(html), 'tab=code 默认展开验证码登录');
+assert(!html.includes('Cloudflare'), '登录页不含 Cloudflare');
+
+res = await call('/dashboard');
+html = await res.text();
+assert(!html.includes('Cloudflare'), '仪表板不含 Cloudflare 字样');
+
 log('\n完成。');
 if (process.exitCode) log('\n有测试失败 ❌');
 else log('\n全部通过 ✅');

@@ -249,6 +249,49 @@ svg.linechart{width:100%;height:auto;display:block;overflow:visible}
 .modal{width:100%;max-width:480px;max-height:88vh;overflow:auto}
 footer.foot{text-align:center;color:var(--muted-2);font-size:12px;padding:40px 20px 30px}
 footer.foot a{color:var(--muted)}
+
+/* ---------- 彩色跳转进度条 ---------- */
+#__pbar{
+  position:fixed;top:0;left:0;right:0;height:3px;z-index:9999;pointer-events:none;
+  transform:scaleX(0);transform-origin:0 50%;opacity:0;
+  background:linear-gradient(90deg,#818cf8,#c084fc 30%,#22d3ee 58%,#34d399 78%,#fbbf24);
+  background-size:220% 100%;
+  box-shadow:0 0 12px rgba(129,140,248,.85),0 0 22px rgba(34,211,238,.55);
+  transition:transform .28s cubic-bezier(.22,1,.36,1),opacity .22s ease;
+  animation:pbarFlow 2.4s linear infinite;
+}
+#__pbar.on{opacity:1}
+@keyframes pbarFlow{0%{background-position:0% 50%}100%{background-position:220% 50%}}
+#__pveil{
+  position:fixed;inset:0;z-index:9998;pointer-events:none;opacity:0;
+  background:radial-gradient(circle at 50% 0%,rgba(129,140,248,.16),transparent 62%);
+  transition:opacity .25s ease;
+}
+#__pveil.on{opacity:1}
+
+/* ---------- 移动端顶栏 ---------- */
+@media(max-width:680px){
+  .wrap{padding:0 14px}
+  .top-in{height:56px;gap:8px}
+  .logo{gap:8px;min-width:0;flex:1 1 auto;overflow:hidden}
+  .logo .mark{width:28px;height:28px;border-radius:9px;font-size:13px;flex:none}
+  .logo>span{
+    display:block;min-width:0;max-width:100%;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    font-size:15px;line-height:1.25
+  }
+  .logo small{display:none}
+  .nav{flex-wrap:nowrap;gap:2px;flex:none}
+  .nav a.link{padding:7px 9px;font-size:12.5px;border-radius:9px}
+  .nav a.link span{max-width:66px!important}
+  .nav .btn{padding:7px 12px;font-size:12.5px;border-radius:9px}
+  .nav .avatar-sm{width:24px;height:24px;border-radius:8px}
+  footer.foot{padding:32px 16px 26px}
+}
+@media(max-width:380px){
+  .logo>span{font-size:14px}
+  .nav a.link{padding:7px 7px}
+}
 `;
 
 /** 前端通用辅助函数（注入到 <head>，保证页面内联脚本可用） */
@@ -291,6 +334,98 @@ window.copyText = async (t) => {
     ta.remove(); return ok;
   }
 };
+
+/* ---------------- 彩色跳转进度条 ---------------- */
+(() => {
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const ensure = () => {
+    let bar = document.getElementById('__pbar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = '__pbar';
+      document.body.appendChild(bar);
+      const veil = document.createElement('div');
+      veil.id = '__pveil';
+      document.body.appendChild(veil);
+    }
+    return bar;
+  };
+
+  let timer = null, done = false;
+  window.pbarStart = () => {
+    const bar = ensure();
+    done = false;
+    bar.classList.add('on');
+    const veil = document.getElementById('__pveil');
+    if (veil) veil.classList.add('on');
+    let p = 0.12;
+    bar.style.transform = 'scaleX(' + p + ')';
+    clearInterval(timer);
+    timer = setInterval(() => {
+      p += (0.92 - p) * 0.14;
+      if (p > 0.9) p = 0.9;
+      bar.style.transform = 'scaleX(' + p + ')';
+    }, 220);
+  };
+  window.pbarDone = () => {
+    if (done) return;
+    done = true;
+    const bar = ensure();
+    clearInterval(timer);
+    bar.style.transform = 'scaleX(1)';
+    const veil = document.getElementById('__pveil');
+    if (veil) veil.classList.remove('on');
+    setTimeout(() => {
+      bar.classList.remove('on');
+      setTimeout(() => { bar.style.transform = 'scaleX(0)'; }, 240);
+    }, 190);
+  };
+
+  /* 跳转：统一走这里，先跑进度条再换页 */
+  window.go = (url, delay) => {
+    if (!url) return;
+    window.pbarStart();
+    setTimeout(() => { location.href = url; }, delay == null ? 320 : delay);
+  };
+
+  /* 所有站内 <a> 自动接管 */
+  document.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target.closest && e.target.closest('a');
+    if (!a) return;
+    const href = a.getAttribute('href') || '';
+    if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;
+    if (a.target && a.target !== '_self') return;
+    if (a.hasAttribute('download') || a.dataset.nobar === '1') return;
+    let u;
+    try { u = new URL(a.href, location.href); } catch (_) { return; }
+    if (u.origin !== location.origin) return;          // 外链不接管
+    if (u.pathname === location.pathname && u.search === location.search && u.hash) return;
+    e.preventDefault();
+    window.go(u.pathname + u.search + u.hash);
+  }, true);
+
+  /* 表单提交也走进度条（冒泡阶段：已被 JS preventDefault 的不触发） */
+  document.addEventListener('submit', (e) => {
+    if (e.defaultPrevented) return;
+    window.pbarStart();
+  });
+
+  /* 后退/前进缓存恢复时收尾 */
+  window.addEventListener('pageshow', () => {
+    const bar = document.getElementById('__pbar');
+    if (bar) { bar.classList.remove('on'); bar.style.transform = 'scaleX(0)'; }
+    const veil = document.getElementById('__pveil');
+    if (veil) veil.classList.remove('on');
+    clearInterval(timer);
+    done = false;
+  });
+
+  /* 页面加载完成：若进度条在跑则收尾 */
+  window.addEventListener('load', () => window.pbarDone());
+  if (!reduce) document.documentElement.style.scrollBehavior = 'smooth';
+})();
 `;
 
 /** 页面骨架 */
@@ -338,13 +473,13 @@ export function header(user, site = {}, { current = '' } = {}) {
   <nav class="nav">
     ${navItems.map((n) => `<a class="link ${current === n.key ? 'active' : ''}" href="${n.href}">${n.label}</a>`).join('')}
     ${user
-      ? `<a class="link ${current === 'dashboard' ? 'active' : ''}" href="/dashboard" style="display:flex;align-items:center;gap:8px;padding-left:6px">
+      ? `<a class="link ${current === 'dashboard' ? 'active' : ''}" href="/dashboard" title="${escapeHtml(user.display_name)}" style="display:flex;align-items:center;gap:7px;padding-left:6px">
            <img class="avatar avatar-sm" src="${escapeHtml(avatarUrl)}" alt="">
            <span style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(user.display_name)}</span>
          </a>
          <a class="btn btn-ghost btn-sm" href="/logout">退出</a>`
       : `<a class="link ${current === 'login' ? 'active' : ''}" href="/login">登录</a>
-         <a class="btn btn-primary btn-sm" href="/login?tab=register">免费注册</a>`}
+         <a class="btn btn-primary btn-sm" href="/login?tab=register">注册</a>`}
   </nav>
 </div></header>`;
 }
@@ -352,7 +487,6 @@ export function header(user, site = {}, { current = '' } = {}) {
 export function footer(site = {}) {
   return `<footer class="foot">
   <div>${escapeHtml(site.site_name || BRAND)} · 一个账号，通行所有项目</div>
-  <div style="margin-top:6px">Powered by Cloudflare Workers &amp; D1</div>
 </footer>`;
 }
 

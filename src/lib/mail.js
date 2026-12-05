@@ -13,8 +13,9 @@ export async function sendCodeMail(env, { to, code, purpose = 'register', siteNa
   }
 
   const isChange = purpose === 'change_email';
-  const title = isChange ? '邮箱变更验证码' : '注册验证码';
-  const action = isChange ? '更换邮箱' : '注册账号';
+  const isLogin = purpose === 'login';
+  const title = isChange ? '邮箱变更验证码' : isLogin ? '登录验证码' : '注册验证码';
+  const action = isChange ? '更换邮箱' : isLogin ? '登录账号' : '注册账号';
 
   const htmlBody = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"></head>

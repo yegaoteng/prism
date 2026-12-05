@@ -41,5 +41,5 @@ EXTRA_EMAIL_DOMAINS = ""
 # 这些邮箱注册后自动成为管理员（逗号分隔）
 ADMIN_EMAILS = "2287681747@qq.com"
 
-# 可选：自定义站点地址，留空则自动使用请求域名
-SITE_URL = "auth.ffurry.cc.cd"
+# 可选：自定义站点地址，留空则自动使用请求域名（不带协议也可以，会自动补 https://）
+SITE_URL = "https://auth.ffurry.cc.cd"

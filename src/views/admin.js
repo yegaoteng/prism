@@ -215,12 +215,12 @@ export function adminPage({ user, site, stats, days, apps, users, settings }) {
 
       <div class="card card-pad">
         <h2 class="section-title">环境信息</h2>
-        <p class="section-sub">当前 Worker 运行参数</p>
+        <p class="section-sub">当前服务运行参数</p>
         <div class="kv" style="display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px dashed rgba(255,255,255,.07);font-size:13px">
-          <span style="color:var(--muted-2)">运行平台</span><span style="font-weight:600">Cloudflare Workers</span>
+          <span style="color:var(--muted-2)">服务模式</span><span style="font-weight:600">边缘 Serverless</span>
         </div>
         <div class="kv" style="display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px dashed rgba(255,255,255,.07);font-size:13px">
-          <span style="color:var(--muted-2)">数据存储</span><span style="font-weight:600">D1 (SQLite)</span>
+          <span style="color:var(--muted-2)">数据存储</span><span style="font-weight:600">SQLite (D1)</span>
         </div>
         <div class="kv" style="display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px dashed rgba(255,255,255,.07);font-size:13px">
           <span style="color:var(--muted-2)">邮件服务</span><span style="font-weight:600">Brevo</span>

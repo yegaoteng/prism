@@ -32,6 +32,18 @@ const AUTH_CSS = `
 .divider{display:flex;align-items:center;gap:12px;color:var(--muted-2);font-size:12px;margin:18px 0}
 .divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--border)}
 .foot-note{text-align:center;font-size:12.5px;color:var(--muted-2);margin-top:18px;line-height:1.8}
+.auth-shell{padding:32px 16px 52px}
+@media(max-width:680px){
+  .auth-shell{padding:26px 14px 44px}
+  .auth-card{max-width:100%}
+  .auth-head{margin-bottom:16px}
+  .auth-head h1{font-size:22px}
+  .tabs{margin-bottom:18px;gap:3px;padding:3px}
+  .tabs button{padding:9px 4px;font-size:12.5px;white-space:nowrap}
+  .code-row{gap:6px}
+  .code-row .btn{min-width:0;padding:11px 12px;font-size:12.5px}
+  .code-row .input{letter-spacing:.28em;font-size:15px}
+}
 </style>`;
 
 export function loginPage({ user, site, tab = 'login', notice = '' }) {
@@ -48,13 +60,14 @@ ${AUTH_CSS}
 
     <div class="card card-pad">
       <div class="tabs">
-        <button type="button" data-tab="login" class="${tab === 'login' ? 'on' : ''}">登录</button>
+        <button type="button" data-tab="login" class="${tab === 'login' ? 'on' : ''}">密码登录</button>
+        <button type="button" data-tab="code" class="${tab === 'code' ? 'on' : ''}">验证码登录</button>
         <button type="button" data-tab="register" class="${tab === 'register' ? 'on' : ''}">注册</button>
       </div>
 
       <div class="msg" id="msg"></div>
 
-      <!-- ================= 登录 ================= -->
+      <!-- ================= 密码登录 ================= -->
       <div class="step ${tab === 'login' ? 'on' : ''}" id="step-login">
         <form id="loginForm" autocomplete="on">
           <div class="field">
@@ -67,7 +80,25 @@ ${AUTH_CSS}
           </div>
           <button class="btn btn-primary btn-block" type="submit" id="loginBtn" style="margin-top:6px">登录</button>
         </form>
-        <div class="foot-note">还没有账号？<a href="#" data-goto="register">立即注册 →</a></div>
+      </div>
+
+      <!-- ================= 验证码登录 ================= -->
+      <div class="step ${tab === 'code' ? 'on' : ''}" id="step-code">
+        <form id="codeLoginForm">
+          <div class="field">
+            <label for="cl-email">邮箱</label>
+            <input class="input" id="cl-email" name="email" type="email" placeholder="you@gmail.com" autocomplete="email" required>
+            <div class="hint">仅支持已注册的邮箱，验证码 10 分钟内有效</div>
+          </div>
+          <div class="field">
+            <label for="cl-code">邮箱验证码</label>
+            <div class="code-row">
+              <input class="input" id="cl-code" name="code" inputmode="numeric" maxlength="6" placeholder="6 位数字" autocomplete="one-time-code" required>
+              <button class="btn btn-ghost" type="button" id="clSendBtn">发送验证码</button>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-block" type="submit" id="codeLoginBtn" style="margin-top:6px">登录</button>
+        </form>
       </div>
 
       <!-- ================= 注册 ================= -->
@@ -148,10 +179,13 @@ ${AUTH_CSS}
   const setTab = (t) => {
     $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
     $('#step-login').classList.toggle('on', t === 'login');
+    $('#step-code').classList.toggle('on', t === 'code');
     $('#step-register').classList.toggle('on', t === 'register');
     $('.auth-head h1').textContent = t === 'register' ? '创建你的账号' : '欢迎回来';
+    $('.auth-head p').textContent = t === 'register' ? '一个账号，通行所有项目' : '一个账号，通行所有项目';
     hideMsg(msg);
-    history.replaceState(null, '', t === 'register' ? '/login?tab=register' : '/login');
+    const q = t === 'login' ? '' : '?tab=' + t;
+    history.replaceState(null, '', '/login' + q + (next ? (q ? '&' : '?') + 'next=' + encodeURIComponent(next) : ''));
   };
   $$('.tabs button').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
   $$('[data-goto]').forEach(a => a.addEventListener('click', (e) => { e.preventDefault(); setTab(a.dataset.goto); }));
@@ -168,7 +202,59 @@ ${AUTH_CSS}
     const { data } = await api('/api/login', { method: 'POST', body: JSON.stringify({ account, password, next }) });
     btn.disabled = false; btn.textContent = '登录';
     if (data.ok) {
-      location.href = data.redirect || '/dashboard';
+      showMsg(msg, '登录成功，正在进入…', 'ok');
+      go(data.redirect || '/dashboard');
+    } else {
+      showMsg(msg, data.error || '登录失败');
+    }
+  });
+
+  // ---------- 验证码登录 ----------
+  let clCd = 0, clTimer = null;
+  const clSend = $('#clSendBtn');
+  const clStartCd = (sec) => {
+    clCd = sec;
+    clSend.disabled = true;
+    clSend.textContent = clCd + 's 后重发';
+    clearInterval(clTimer);
+    clTimer = setInterval(() => {
+      clCd--;
+      if (clCd <= 0) { clearInterval(clTimer); clSend.disabled = false; clSend.textContent = '重新发送'; }
+      else clSend.textContent = clCd + 's 后重发';
+    }, 1000);
+  };
+
+  clSend.addEventListener('click', async () => {
+    hideMsg(msg);
+    const email = $('#cl-email').value.trim();
+    if (!email) return showMsg(msg, '请先填写邮箱');
+    clSend.disabled = true;
+    clSend.innerHTML = '<span class="spinner" style="border-color:rgba(255,255,255,.3);border-top-color:#fff"></span>';
+    const { data } = await api('/api/login/send-code', { method: 'POST', body: JSON.stringify({ email }) });
+    if (data.ok) {
+      showMsg(msg, '验证码已发送至 ' + email + '，请查收（含垃圾箱）', 'ok');
+      clStartCd(data.cooldown || 60);
+    } else {
+      clSend.disabled = false;
+      clSend.textContent = '发送验证码';
+      showMsg(msg, data.error || '发送失败');
+      if (data.cooldown) clStartCd(data.cooldown);
+    }
+  });
+
+  $('#codeLoginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    hideMsg(msg);
+    const email = $('#cl-email').value.trim();
+    const code = $('#cl-code').value.trim();
+    if (!email || !code) return showMsg(msg, '请填写邮箱与验证码');
+    const btn = $('#codeLoginBtn');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 登录中';
+    const { data } = await api('/api/login/code', { method: 'POST', body: JSON.stringify({ email, code, next }) });
+    btn.disabled = false; btn.textContent = '登录';
+    if (data.ok) {
+      showMsg(msg, '登录成功，正在进入…', 'ok');
+      go(data.redirect || '/dashboard');
     } else {
       showMsg(msg, data.error || '登录失败');
     }
@@ -294,7 +380,7 @@ ${AUTH_CSS}
     btn.disabled = false; btn.textContent = '创建账号';
     if (data.ok) {
       showMsg(msg, '注册成功，正在进入仪表板…', 'ok');
-      setTimeout(() => { location.href = data.redirect || '/dashboard'; }, 500);
+      setTimeout(() => go(data.redirect || '/dashboard', 60), 400);
     } else {
       showMsg(msg, data.error || '注册失败');
     }

@@ -28,8 +28,12 @@ export async function apiSendCode(request, env, { purpose = 'register', email: e
   }
 
   // 已注册检查
-  const existing = await one(db, 'SELECT id FROM users WHERE email = ?', email);
+  const existing = await one(db, 'SELECT * FROM users WHERE email = ?', email);
   if (purpose === 'register' && existing) return ERR('该邮箱已注册，请直接登录');
+  if (purpose === 'login' && !existing) return ERR('该邮箱尚未注册');
+  if (purpose === 'login' && Number(existing.is_banned) === 1) {
+    return ERR(`该账号已被封禁${existing.ban_reason ? '：' + existing.ban_reason : ''}`, 403);
+  }
   if (purpose === 'change_email' && existing) return ERR('该邮箱已被其他账号使用');
 
   const now = Date.now();
@@ -248,6 +252,58 @@ export async function apiLogin(request, env) {
   const next = String(body.next || '').trim();
   const redirect = next && next.startsWith('/') ? next : '/dashboard';
 
+  return json(
+    { ok: true, redirect },
+    200,
+    { 'Set-Cookie': sessionCookie(token, isSecureRequest(request)) }
+  );
+}
+
+/* ---------------- 验证码登录：发码 ---------------- */
+export async function apiLoginSendCode(request, env) {
+  const body = await readJson(request);
+  const email = normalizeEmail(body.email);
+  if (!email) return ERR('请填写邮箱');
+  return apiSendCode(request, env, { purpose: 'login', email });
+}
+
+/* ---------------- 验证码登录：校验并登录 ---------------- */
+export async function apiLoginByCode(request, env) {
+  const db = env.DB;
+  const body = await readJson(request);
+  const email = normalizeEmail(body.email);
+  const code = String(body.code || '').trim();
+  if (!email || !code) return ERR('请填写邮箱与验证码');
+
+  const row = await one(
+    db,
+    'SELECT * FROM email_codes WHERE email = ? AND purpose = ? ORDER BY id DESC LIMIT 1',
+    email,
+    'login'
+  );
+  if (!row) return ERR('请先获取验证码');
+  if (Number(row.expires_at) < Date.now()) return ERR('验证码已过期，请重新获取');
+  if (Number(row.attempts) >= 6) return ERR('尝试次数过多，请重新获取验证码');
+
+  const expect = await sha256Hex(code + '|' + email + '|al');
+  if (!timingSafeEqual(expect, row.code_hash)) {
+    await run(db, 'UPDATE email_codes SET attempts = attempts + 1 WHERE id = ?', row.id);
+    return ERR('验证码不正确');
+  }
+
+  const user = await one(db, 'SELECT * FROM users WHERE email = ?', email);
+  if (!user) return ERR('该邮箱尚未注册');
+  if (Number(user.is_banned) === 1) {
+    return ERR(`该账号已被封禁${user.ban_reason ? '：' + user.ban_reason : ''}`, 403);
+  }
+
+  await run(db, 'DELETE FROM email_codes WHERE id = ?', row.id);
+
+  const token = await createSession(db, request, user.id);
+  await touchLogin(db, request, user.id);
+
+  const next = String(body.next || '').trim();
+  const redirect = next && next.startsWith('/') ? next : '/dashboard';
   return json(
     { ok: true, redirect },
     200,

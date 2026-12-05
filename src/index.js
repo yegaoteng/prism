@@ -13,6 +13,8 @@ import {
   apiRegisterVerify,
   apiRegisterCreate,
   apiLogin,
+  apiLoginSendCode,
+  apiLoginByCode,
   apiLogout,
   apiMe,
   apiUpdateProfile,
@@ -95,6 +97,8 @@ async function route(request, env, ctx, path, method, url) {
   if (path === '/api/register/verify' && method === 'POST') return apiRegisterVerify(request, env);
   if (path === '/api/register/create' && method === 'POST') return apiRegisterCreate(request, env);
   if (path === '/api/login' && method === 'POST') return apiLogin(request, env);
+  if (path === '/api/login/send-code' && method === 'POST') return apiLoginSendCode(request, env);
+  if (path === '/api/login/code' && method === 'POST') return apiLoginByCode(request, env);
   if (path === '/api/logout' && method === 'POST') return apiLogout(request, env);
   if (path === '/api/me' && method === 'GET') return apiMe(request, env);
   if (path === '/api/profile' && method === 'POST') return apiUpdateProfile(request, env);
@@ -146,7 +150,8 @@ async function route(request, env, ctx, path, method, url) {
   }
 
   if ((path === '/login' || path === '/register') && method === 'GET') {
-    const tab = path === '/register' || url.searchParams.get('tab') === 'register' ? 'register' : 'login';
+    const qTab = url.searchParams.get('tab');
+    const tab = path === '/register' || qTab === 'register' ? 'register' : qTab === 'code' ? 'code' : 'login';
     const next = url.searchParams.get('next') || '';
     // 已登录且不是 OAuth 回调 → 直接进仪表板
     if (user && !next) return redirect('/dashboard');

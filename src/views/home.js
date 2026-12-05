@@ -10,7 +10,7 @@ export function homePage({ user, site }) {
     <div style="display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;
                 background:rgba(255,255,255,.05);border:1px solid var(--border-strong);font-size:12.5px;color:var(--muted);margin-bottom:22px">
       <span style="width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 12px var(--green)"></span>
-      统一身份认证 · OAuth 2.0 · Cloudflare Workers
+      统一身份认证 · OAuth 2.0
     </div>
     <h1 style="font-size:clamp(34px,6vw,58px);line-height:1.08;letter-spacing:-.03em;margin:0 0 18px;font-weight:800">
       一个账号<span style="background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent">通行所有项目</span>
@@ -32,7 +32,7 @@ export function homePage({ user, site }) {
     ${[
       ['🔐', 'OAuth 2.0 标准授权', '完整实现 authorization_code 流程，附带 client_secret 校验与一次性授权码，接入方式与 GitHub 一致。'],
       ['🎨', '高级彩色界面', '渐变玻璃拟态 UI，管理后台自带数据折线图，授权页可视化展示第三方应用信息。'],
-      ['⚡', 'Serverless 部署', '运行在 Cloudflare Workers 边缘网络，数据存储于 D1，无需服务器，全球低延迟。'],
+      ['⚡', '即时可用', '无需等待审核，注册完成后立即获得全网通行凭证，随时管理你的授权项目。'],
     ].map(([icon, title, desc]) => `
       <div class="card card-pad" style="position:relative;overflow:hidden">
         <div style="position:absolute;right:-30px;top:-30px;width:110px;height:110px;border-radius:50%;
@@ -44,27 +44,12 @@ export function homePage({ user, site }) {
       </div>`).join('')}
   </section>
 
-  <section class="card card-pad" style="margin-top:28px;animation:fadeUp 1s ease">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap">
-      <div>
-        <h2 class="section-title">四条命令，接入你自己的项目</h2>
-        <p class="section-sub" style="margin-bottom:0">在 <code class="mono">/admin</code> 创建应用拿到 client_id 与 client_secret，然后跳转授权即可。</p>
-      </div>
-      <a class="btn btn-ghost btn-sm" href="/docs" target="_blank">查看接入文档</a>
-    </div>
-    <div style="margin-top:18px;border-radius:14px;border:1px solid var(--border);overflow:hidden">
-      <div style="padding:9px 16px;background:rgba(255,255,255,.04);border-bottom:1px solid var(--border);
-                  font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted-2);font-weight:700">GET</div>
-      <pre class="mono" style="margin:0;padding:18px 16px;overflow-x:auto;font-size:12.5px;line-height:1.85;color:#c7d2fe">/oauth/authorize?client_id=<span style="color:#fbbf24">YOUR_CLIENT_ID</span>&amp;redirect_uri=<span style="color:#34d399">https://your.app/callback</span>&amp;scope=profile+email&amp;state=<span style="color:#f472b6">random</span></pre>
-    </div>
-  </section>
-
   <section class="grid grid-4" style="margin-top:28px">
     ${[
       ['单点登录', '一个 Cookie 会话'],
-      ['邮箱验证', 'Brevo 验证码'],
+      ['邮箱验证', '验证码登录'],
       ['授权管理', '随时撤销授权'],
-      ['用户后台', '封禁 / 删除 / 提权'],
+      ['账号安全', '改密 / 换绑邮箱'],
     ].map(([t, s]) => `
       <div class="card" style="padding:16px 18px">
         <div style="font-size:13.5px;font-weight:700">${t}</div>
