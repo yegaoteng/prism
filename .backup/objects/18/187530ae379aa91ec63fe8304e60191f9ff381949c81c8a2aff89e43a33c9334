@@ -1,0 +1,50 @@
+#!/bin/bash
+set -u
+cd /tmp/al-express || exit 1
+OUT=/tmp/al-php-test
+J="$OUT/cj2.txt"
+rm -f "$J"
+
+AUTH_ORIGIN=http://127.0.0.1:8900 \
+AUTH_CLIENT_ID=al_mock \
+AUTH_CLIENT_SECRET=sk_testsecret \
+AUTH_REDIRECT_URI=http://127.0.0.1:3902/auth/callback \
+PORT=3902 \
+SESSION_SECRET=testsecret123 \
+node server.js > "$OUT/express.log" 2>&1 &
+PID=$!
+sleep 2
+
+echo "--- 1. / (未登录) ---"
+curl -s http://127.0.0.1:3902/ | grep -o '用 Auth Login 登录' | head -1
+
+echo "--- 2. /auth/login ---"
+curl -s -o /dev/null -w '  %{http_code}\n' -c "$J" -b "$J" http://127.0.0.1:3902/auth/login
+
+AUTHURL=$(curl -s -o /dev/null -w '%{redirect_url}' -c "$J" -b "$J" http://127.0.0.1:3902/auth/login)
+CB=$(curl -s -o /dev/null -w '%{redirect_url}' "$AUTHURL")
+echo "--- 3. callback -> %{redirect_url} ---"
+curl -s -o /dev/null -w '  %{http_code} %{redirect_url}\n' -c "$J" -b "$J" "$CB"
+
+echo "--- 4. /api/auth/me ---"
+curl -s -c "$J" -b "$J" http://127.0.0.1:3902/api/auth/me
+echo
+
+echo "--- 5. /dashboard ---"
+curl -s -c "$J" -b "$J" http://127.0.0.1:3902/dashboard
+echo
+
+echo "--- 6. 篡改 state -> 400 ---"
+curl -s -o /dev/null -w '  %{http_code}\n' -c "$J" -b "$J" "http://127.0.0.1:3902/auth/callback?code=CODE_abc123&state=bad"
+
+echo "--- 7. 解绑 -> 撤销 ---"
+curl -s -X POST -c "$J" -b "$J" http://127.0.0.1:3902/auth/unbind
+echo
+curl -s -o /dev/null -w '  me after unbind: %{http_code}\n' -c "$J" -b "$J" http://127.0.0.1:3902/api/auth/me
+
+echo "--- log ---"
+cat "$OUT/express.log"
+
+kill $PID 2>/dev/null
+wait $PID 2>/dev/null
+echo "--- done ---"

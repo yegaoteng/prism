@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+.dev.vars
+dist/
+.DS_Store
+
+# 示例里的真实配置与依赖
+examples/php/config.php
+examples/nodejs/.env
+examples/nodejs/.env.local
+examples/**/node_modules/

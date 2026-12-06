@@ -1,0 +1,590 @@
+# 接入教程（完整版）
+
+> 本文档只讲**如何把 Auth Login 接进你自己的项目**。
+> 部署认证中心本身请看 [README.md](./README.md)。
+
+假设：
+
+| 项目 | 值 |
+| --- | --- |
+| 认证中心地址 | `https://auth.example.com` |
+| 你的项目地址 | `https://app.example.com` |
+| 你的回调地址 | `https://app.example.com/auth/callback` |
+
+> 认证中心地址就是你部署后拿到的域名。下文所有 `AUTH` 都指它。
+
+---
+
+## 目录
+
+- [第 1 步 · 在后台创建应用](#第-1-步--在后台创建应用)
+- [第 2 步 · 理解整个流程](#第-2-步--理解整个流程)
+- [第 3 步 · 前端：跳转到授权页](#第-3-步--前端跳转到授权页)
+- [第 4 步 · 回调页：用 code 换 token](#第-4-步--回调页用-code-换-token)
+- [第 5 步 · 获取用户信息](#第-5-步--获取用户信息)
+- [第 6 步 · 撤销授权](#第-6-步--撤销授权)
+- [第 7 步 · PHP 虚拟主机实战](#第-7-步--php-虚拟主机实战)
+- [第 8 步 · 处理常见问题](#第-8-步--处理常见问题)
+- [接口速查](#接口速查)
+- [安全清单](#安全清单)
+
+---
+
+## 第 1 步 · 在后台创建应用
+
+1. 浏览器打开 `https://auth.example.com/admin`
+2. 用管理员账号登录
+3. 切到「应用管理」→ 点「新建应用」
+4. 填写：
+
+| 字段 | 填什么 | 说明 |
+| --- | --- | --- |
+| 应用名称 | `我的项目` | 会显示在授权页上 |
+| 应用图标 | `https://app.example.com/logo.png` | 可选，图片直链 |
+| 首页地址 | `https://app.example.com` | 可选 |
+| 回调地址白名单 | `https://app.example.com/auth/callback` | **必须精确匹配**，多个用换行分隔 |
+| 描述 | `用于演示的示例应用` | 可选 |
+
+5. 保存后，页面会显示这个应用的 **Client ID** 和 **Client Secret**
+
+```
+Client ID:     al_xxxxxxxxxxxxxxxxxxxx
+Client Secret: als_yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+```
+
+> ⚠️ **Client Secret 只在这里显示一次**，请立刻复制保存到你的项目环境变量里（如 `.env`、平台 Secrets）。
+> 如果泄露，回到后台点「重置密钥」即可作废旧密钥。
+>
+> **Secret 绝对不能出现在前端代码里**，只能在服务端使用。
+
+---
+
+## 第 2 步 · 理解整个流程
+
+```
+┌──────────┐                                  ┌──────────────┐
+│  浏览器   │                                  │  认证中心     │
+└────┬─────┘                                  └──────┬───────┘
+     │  ① 点「用 Auth Login 登录」                    │
+     │ ─────────────────────────────────────────────> │
+     │      GET /oauth/authorize?client_id=...        │
+     │                                  （未登录先去登录页）│
+     │  ② 用户看到授权页，点「授权」                    │
+     │ ─────────────────────────────────────────────> │
+     │  ③ 302 跳回 redirect_uri?code=xxx&state=yyy    │
+     │ <───────────────────────────────────────────── │
+     │                                                │
+┌────┴─────┐   ④ 服务端用 code 换 token              │
+│ 你的服务端 │ ─────────────────────────────────────> │
+│          │      POST /oauth/token                   │
+│          │ <─────────────────────────────────────  │
+│          │      { access_token, ... }              │
+│          │                                         │
+│          │   ⑤ 用 token 取用户信息                   │
+│          │ ─────────────────────────────────────> │
+│          │      GET /oauth/userinfo                │
+│          │ <─────────────────────────────────────  │
+│          │      { id, name, email, ... }           │
+└──────────┘                                         │
+```
+
+**关键点**：`code` 只走 URL（浏览器可见），`client_secret` 只在服务端用。
+这样即使 URL 被记录，攻击者也换不到 token。
+
+---
+
+## 第 3 步 · 前端：跳转到授权页
+
+在你的登录页放一个按钮：
+
+```html
+<a href="/auth/login">用 Auth Login 登录</a>
+```
+
+对应后端开一个 `/auth/login` 路由，生成 `state` 后跳转：
+
+```js
+// Node / Express 示例
+app.get('/auth/login', (req, res) => {
+  const state = crypto.randomUUID();
+  req.session.oauthState = state;        // 存起来，回调时要校验
+  const params = new URLSearchParams({
+    client_id: process.env.AUTH_CLIENT_ID,
+    redirect_uri: process.env.AUTH_REDIRECT_URI,
+    scope: 'profile email',
+    state,
+  });
+  res.redirect(`${process.env.AUTH_ORIGIN}/oauth/authorize?${params}`);
+});
+```
+
+### 参数说明
+
+| 参数 | 必填 | 说明 |
+| --- | --- | --- |
+| `client_id` | ✅ | 后台拿到的 Client ID |
+| `redirect_uri` | ✅ | 必须与白名单里配置的**完全一致**（协议、域名、路径、末尾斜杠都要一致） |
+| `scope` | ❌ | 空格分隔，默认 `profile email`。可选值见下表 |
+| `state` | 强烈建议 | 随机字符串，回调时原样带回，用来防 CSRF |
+
+### scope 可选值
+
+| scope | 授予的数据 |
+| --- | --- |
+| `profile` | `username`、`name`（显示名）、`avatar` |
+| `email` | `email`、`email_verified` |
+| `user` | `id`、`created_at` |
+
+不传 `scope` 时默认 `profile email`。用户可以在授权页看到每一项权限的中文说明。
+
+---
+
+## 第 4 步 · 回调页：用 code 换 token
+
+用户在认证中心点了「授权」后，浏览器会被跳到：
+
+```
+https://app.example.com/auth/callback?code=CODE_abc123&state=STATE_xyz
+```
+
+如果用户点了「拒绝」，会带回 `?error=access_denied`。
+
+```js
+app.get('/auth/callback', async (req, res) => {
+  const { code, state, error } = req.query;
+
+  // ① 用户拒绝
+  if (error) return res.redirect('/login?error=' + encodeURIComponent(error));
+
+  // ② 校验 state，防 CSRF
+  if (!state || state !== req.session.oauthState) {
+    return res.status(400).send('state 校验失败');
+  }
+  delete req.session.oauthState;
+
+  // ③ 用 code 换 access_token（服务端请求，带 secret）
+  const tokenRes = await fetch(`${process.env.AUTH_ORIGIN}/oauth/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      client_id: process.env.AUTH_CLIENT_ID,
+      client_secret: process.env.AUTH_CLIENT_SECRET,
+      redirect_uri: process.env.AUTH_REDIRECT_URI,
+    }),
+  });
+  const token = await tokenRes.json();
+  if (!tokenRes.ok || !token.access_token) {
+    return res.status(400).send('换取 token 失败：' + (token.error || '未知错误'));
+  }
+
+  // ④ 用 token 拿用户信息
+  const meRes = await fetch(`${process.env.AUTH_ORIGIN}/oauth/userinfo`, {
+    headers: { Authorization: 'Bearer ' + token.access_token },
+  });
+  const me = await meRes.json();
+
+  // ⑤ 在你的系统里"找到或创建"这个用户
+  const user = await findOrCreateUser({
+    externalId: me.id,
+    email: me.email,
+    name: me.name,
+    avatar: me.avatar,
+  });
+
+  // ⑥ 建立你自己的登录态
+  req.session.userId = user.id;
+  res.redirect('/dashboard');
+});
+```
+
+### `/oauth/token` 也接受 JSON
+
+```js
+fetch('https://auth.example.com/oauth/token', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    grant_type: 'authorization_code',
+    code,
+    client_id,
+    client_secret,
+    redirect_uri,
+  }),
+});
+```
+
+也支持 HTTP Basic 认证传 `client_id:client_secret`。
+
+### 成功响应
+
+```json
+{
+  "access_token": "al_9f8e7d6c5b4a...",
+  "token_type": "Bearer",
+  "expires_in": 2592000,
+  "scope": "profile email"
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `access_token` | 访问令牌，放 `Authorization: Bearer` 头 |
+| `token_type` | 固定 `Bearer` |
+| `expires_in` | 有效期秒数（30 天） |
+| `scope` | 实际授予的权限 |
+
+### 失败响应
+
+```json
+{ "error": "invalid_grant", "error_description": "授权码无效或已使用" }
+```
+
+| error | 原因 |
+| --- | --- |
+| `invalid_request` | 缺少必填参数 |
+| `invalid_client` | `client_id` 或 `client_secret` 不对 |
+| `invalid_grant` | code 无效 / 已使用 / 已过期 / `redirect_uri` 不匹配 |
+| `unsupported_grant_type` | 只支持 `authorization_code` |
+
+> 授权码 **60 秒**过期且**一次性**，不要缓存、不要重试同一条 code。
+
+---
+
+## 第 5 步 · 获取用户信息
+
+```bash
+curl https://auth.example.com/oauth/userinfo \
+  -H "Authorization: Bearer al_9f8e7d6c5b4a..."
+```
+
+### 返回
+
+```json
+{
+  "id": 1,
+  "username": "seal",
+  "name": "🐾Seal",
+  "display_name": "🐾Seal",
+  "email": "seal@qq.com",
+  "email_verified": true,
+  "avatar": "https://cdn.example.com/a.png",
+  "created_at": "2026-01-02T03:04:05.000Z"
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | number | **唯一稳定的关联键，用它做你系统里的外键** |
+| `username` | string | 用户名，全局唯一 |
+| `name` | string | 显示名，用户可改，支持 emoji |
+| `email` | string | 邮箱，已验证 |
+| `email_verified` | boolean | 固定 `true` |
+| `avatar` | string | 头像直链，可能为空串 |
+| `created_at` | string | 注册时间（ISO 8601） |
+
+### 只返回部分字段
+
+`scope` 只有 `profile` 时，响应里不会出现 `email`。请按需判空。
+
+### 建议的建号逻辑
+
+```js
+// 优先用 id 关联，email 只做辅助（用户可能换绑邮箱）
+let user = await db.users.findOne({ authLoginId: me.id });
+if (!user) {
+  user = await db.users.create({
+    authLoginId: me.id,      // ← 强关联键
+    email: me.email,
+    nickname: me.name || me.username,
+    avatar: me.avatar || null,
+  });
+} else {
+  await db.users.update(user.id, {
+    email: me.email,
+    nickname: me.name,
+    avatar: me.avatar || user.avatar,
+  });
+}
+```
+
+> 同一用户在同一应用下只有**一个**有效 token：重新授权会让旧 token 立即失效。
+
+---
+
+## 第 6 步 · 撤销授权
+
+用户在你的项目里点「解除绑定」时：
+
+```bash
+curl -X POST https://auth.example.com/oauth/revoke \
+  -H "Content-Type: application/json" \
+  -d '{ "token": "al_9f8e7d6c5b4a..." }'
+```
+
+```json
+{ "ok": true }
+```
+
+之后该 token 立即失效，`/oauth/userinfo` 返回 `401`。
+
+> 用户也可以在认证中心仪表板里自己撤销。所以你的项目**必须**能优雅处理 `401`——跳回登录页重新授权，而不是报错崩溃。
+
+---
+
+## 第 7 步 · PHP 虚拟主机实战
+
+这是最常见也最容易踩坑的场景：共享虚拟主机、只能传文件、没有 Composer、没有 SSH。
+
+仓库里已经放了一份**可直接上传运行**的单文件实现：
+
+```
+examples/php/
+├── auth.php              # 全部逻辑（含 UI）
+├── config.example.php    # 配置模板
+├── test.sh               # 端到端测试（44 个断言，自动起假认证中心）
+└── mock-auth-server.py   # 上面那个测试用的假认证中心
+```
+
+### 7.1 上传文件
+
+用 FTP / 宝塔面板 / 主机自带文件管理器，把这两个文件传到任意目录，例如 `public_html/lx/`：
+
+```
+public_html/lx/auth.php
+public_html/lx/config.example.php
+```
+
+### 7.2 写配置
+
+把 `config.example.php` **复制**成 `config.php`，填入你的值：
+
+```php
+<?php
+return [
+    'origin'        => 'https://auth.example.com',
+    'client_id'     => 'al_你的ClientID',
+    'client_secret' => 'als_你的ClientSecret',
+    'redirect_uri'  => '',        // 留空自动探测
+    'scope'         => 'profile email user',
+    'app_name'      => '我的项目',
+    'debug'         => true,
+];
+```
+
+### 7.3 打开页面，复制回调地址
+
+浏览器访问 `https://你的域名/lx/auth.php`，页面顶部会显示：
+
+```
+回调地址（填进后台「回调地址白名单」，必须一模一样）
+https://你的域名/lx/auth.php?action=callback    [复制]
+```
+
+点「复制」，粘贴到后台应用的「回调地址白名单」里保存。
+
+> 这一步顺序不能反。先访问页面拿到准确地址，再去后台填，能避开 90% 的 `redirect_uri` 不匹配问题。
+
+### 7.4 点登录，跑通
+
+点「用 Auth Login 登录」→ 跳到认证中心 → 授权 → 回到本页，看到用户卡片就算通了。
+
+页面会展示：
+
+- 用户 ID / 用户名 / 显示名 / 邮箱 / 注册时间
+- 授予的 scope
+- token 前缀（已脱敏）与过期时间
+- **请求日志**：每一次 `POST /oauth/token`、`GET /oauth/userinfo` 的耗时与状态码
+- **原始数据**：会话里完整的 JSON，方便对照字段
+
+### 7.5 页面上能做什么
+
+| 按钮 | 作用 | 验证点 |
+| --- | --- | --- |
+| 用 Auth Login 登录 | 完整授权码流程 | state 生成与传递 |
+| 刷新资料 | 重新调 `/oauth/userinfo` | token 是否还有效 |
+| 解除授权 | 调 `/oauth/revoke` 并清本地会话 | 撤销后 userinfo 应 401 |
+| 退出本地会话 | 只清本地，不撤销 token | 认证中心登录态仍在 |
+
+### 7.6 搬进你自己的项目
+
+`auth.php` 的 `?action=xxx` 路由就是一份分步示范，按需摘取：
+
+| 你要做的事 | 对应代码 |
+| --- | --- |
+| 生成授权地址 | `oauth_authorize_url()` |
+| code 换 token | `oauth_exchange_token()` |
+| 取用户信息 | `oauth_userinfo()` |
+| 撤销 token | `oauth_revoke()` |
+| 通用 HTTP 请求（curl + stream 降级） | `http_request()` |
+| 自动探测回调地址 | `redirect_uri()` / `base_url()` |
+
+最小可用骨架：
+
+```php
+<?php
+require __DIR__ . '/al_client.php';   // 把上面几个函数摘出来
+session_start();
+
+$cfg = require __DIR__ . '/config.php';
+$self = base_url();
+$ru   = redirect_uri($cfg);
+
+if (($_GET['action'] ?? '') === 'login') {
+    $state = bin2hex(random_bytes(16));
+    $_SESSION['oauth_state'] = $state;
+    header('Location: ' . oauth_authorize_url($cfg, $ru, $state));
+    exit;
+}
+
+if (($_GET['action'] ?? '') === 'callback') {
+    if (!hash_equals($_SESSION['oauth_state'] ?? '', $_GET['state'] ?? '')) {
+        exit('state 校验失败');
+    }
+    $res = oauth_exchange_token($cfg, $_GET['code'] ?? '', $ru);
+    $me  = oauth_userinfo($cfg, $res['json']['access_token']);
+    $_SESSION['uid'] = $me['json']['id'];       // 换成你自己的登录态
+    header('Location: /dashboard.php');
+    exit;
+}
+```
+
+### 7.7 环境要求
+
+| 项目 | 要求 | 说明 |
+| --- | --- | --- |
+| PHP | 7.4+ | 用了 `??`、箭头函数语法以外的现代写法 |
+| cURL 扩展 | 建议开启 | 没开会自动降级到 `file_get_contents` |
+| `allow_url_fopen` | cURL 缺失时必须为 On | 否则无法发起 HTTPS 请求 |
+| mbstring | 可选 | 没装会用正则兜底取头像首字 |
+| HTTPS | 生产必须 | 否则 Cookie 的 `Secure` 标志不生效 |
+
+页面顶部有一排指示灯，绿/黄/红直接告诉你当前环境是否满足：
+
+```
+● 凭证  ● cURL  ● 网络请求  ● HTTPS  ● PHP 8.3.6
+```
+
+### 7.8 接真实项目时注意
+
+- `auth.php` 里的 `$_SESSION['al']` 只是**演示容器**，真实项目要换成你自己的用户表
+- 用 `id` 做外键，别用 `email`（用户会换绑）
+- `debug` 上线改 `false`，否则会把完整 token 打到页面上
+- `config.php` 加入 `.gitignore`，并检查虚拟主机是否开了目录列表
+
+---
+
+## 第 8 步 · 处理常见问题
+
+### `redirect_uri_mismatch` / 授权页报错「回调地址未授权」
+
+回调地址必须**逐字符一致**：
+
+| 你配的 | 你传的 | 结果 |
+| --- | --- | --- |
+| `https://app.com/cb` | `https://app.com/cb` | ✅ |
+| `https://app.com/cb` | `https://app.com/cb/` | ❌ 多了斜杠 |
+| `https://app.com/cb` | `http://app.com/cb` | ❌ 协议不同 |
+| `https://app.com/cb` | `https://www.app.com/cb` | ❌ 域名不同 |
+
+> 虚拟主机常见坑：面板开了强制 HTTPS，但 PHP 里 `is_https()` 没识别到，导致拼出 `http://` 的回调地址。
+> `auth.php` 已经兼容 `X-Forwarded-Proto` / `X-Forwarded-SSL` / 443 端口三种判断。
+
+### `应用不存在` / `client_id 无效`
+
+- Client ID 复制少了字符（`al_` 前缀要带上）
+- 应用被停用了
+- 连的不是同一个认证中心（本地 dev 打到了线上 client_id）
+
+### `获取用户信息失败（HTTP 401）`
+
+| 原因 | 处理 |
+| --- | --- |
+| token 过期（30 天） | 重新走授权流程 |
+| 用户在你项目里点了「解除授权」 | 重新授权 |
+| 用户在认证中心仪表板撤销了 | 重新授权 |
+| 账号被封禁 | 提示用户联系管理员 |
+
+> 正确姿势是把 401 当成「需要重新登录」的信号，而不是错误弹窗。
+
+### `换取 token 失败（HTTP 401）invalid_client`
+
+- `client_secret` 抄错了，或者后台点过「重置密钥」旧值已作废
+- 用了 Basic 认证但 base64 拼错
+
+### 授权成功但 `email` 字段是 `undefined`
+
+`scope` 里没请求 `email`。发起授权时加上：
+
+```
+scope=profile email user
+```
+
+### 纯前端（无后端）能用吗
+
+**不能。** OAuth 授权码模式必须由**服务端**持有 `client_secret` 去换 token。
+纯前端拿不到 secret，也不该拿。
+
+如果你的项目确实没有后端，可以退一步只做「跳转登录」：把 `code` 拿到你已有的某个云函数里换 token。
+
+### 页面白屏 / 500
+
+1. 看虚拟主机错误日志（宝塔：网站 → 错误日志）
+2. 临时在 `auth.php` 顶部加：`ini_set('display_errors','1'); error_reporting(E_ALL);`
+3. 常见原因：PHP 版本低于 7.4、`config.php` 语法错（少了分号）
+
+---
+
+## 接口速查
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| `GET` | `/oauth/authorize` | 会话 | 授权页（浏览器跳转） |
+| `POST` | `/oauth/authorize/confirm` | 会话 | 确认授权，返回 `redirect` |
+| `POST` | `/oauth/token` | client 凭证 | 用 code 换 access_token |
+| `GET` | `/oauth/userinfo` | Bearer | 获取用户信息 |
+| `POST` | `/oauth/revoke` | 任意 | 撤销 access_token |
+| `POST` | `/api/register/send-code` | 无 | 注册发码 |
+| `POST` | `/api/register/verify` | 无 | 校验验证码，返回 ticket |
+| `POST` | `/api/register/create` | 无 | 凭 ticket 创建账号 |
+| `POST` | `/api/login` | 无 | 密码登录 |
+| `POST` | `/api/login/send-code` | 无 | 登录发码 |
+| `POST` | `/api/login/code` | 无 | 验证码登录 |
+| `POST` | `/api/logout` | 会话 | 退出 |
+| `GET` | `/api/me` | 会话 | 当前用户 |
+| `GET` | `/api/authorizations` | 会话 | 我的授权列表 |
+| `GET` | `/health` | 无 | 健康检查 |
+
+所有 `/api/*` 与 `/oauth/*` 均返回 CORS 头，可跨域调用。
+
+---
+
+## 安全清单
+
+上线前逐条确认：
+
+- [ ] `client_secret` 只存在服务端，前端代码、`localStorage`、源码仓库里都没有
+- [ ] `config.php` 已加入 `.gitignore`
+- [ ] `state` 每次登录随机生成，回调时用常量时间比较（`hash_equals`）校验
+- [ ] 校验通过后立即从会话删除 `state`，防重放
+- [ ] 回调处理完立刻把 `code` 用掉，不落日志、不做缓存
+- [ ] `/oauth/userinfo` 返回 401 时跳登录页，而不是抛异常
+- [ ] 用户表用 `id` 做外键，不用 `email`
+- [ ] 生产环境 `debug = false`
+- [ ] 全站 HTTPS，回调地址也是 HTTPS
+- [ ] 用 `AUTH_*` 环境变量而不是硬编码
+
+---
+
+## 附：环境变量命名建议
+
+无论什么语言，建议统一用这套名字：
+
+| 变量 | 示例 |
+| --- | --- |
+| `AUTH_ORIGIN` | `https://auth.example.com` |
+| `AUTH_CLIENT_ID` | `al_abcdef1234` |
+| `AUTH_CLIENT_SECRET` | `als_xxxxxxxx` |
+| `AUTH_REDIRECT_URI` | `https://app.example.com/auth/callback` |
+| `AUTH_SCOPE` | `profile email user` |

@@ -27,6 +27,7 @@ export function adminPage({ user, site, stats, days, apps, users, settings }) {
       <td class="mono" style="font-size:11.5px;color:var(--muted)">${((a.redirect_uris || '').split('\n').filter(Boolean).length)} 个</td>
       <td>${a.auth_count}</td>
       <td style="white-space:nowrap">
+        <button class="btn btn-ghost btn-sm" data-app-cred="${a.id}">凭据</button>
         <button class="btn btn-ghost btn-sm" data-app-edit="${a.id}">编辑</button>
         <button class="btn btn-ghost btn-sm" data-app-rotate="${a.id}">重置密钥</button>
         <button class="btn btn-danger btn-sm" data-app-del="${a.id}">删除</button>
@@ -89,6 +90,14 @@ export function adminPage({ user, site, stats, days, apps, users, settings }) {
 .copy-btn{cursor:pointer}
 .secret-box{font-family:"SF Mono",ui-monospace,monospace;font-size:11.5px;padding:8px 10px;border-radius:9px;
   background:rgba(8,8,16,.7);border:1px solid var(--border);word-break:break-all;color:#a7f3d0}
+.secret-box.copyable{cursor:pointer;position:relative;padding-right:52px;transition:.16s}
+.secret-box.copyable::after{content:"复制";position:absolute;right:8px;top:50%;transform:translateY(-50%);
+  font-family:system-ui,sans-serif;font-size:10.5px;font-weight:650;color:var(--muted-2);
+  background:rgba(255,255,255,.07);border:1px solid var(--border);border-radius:6px;padding:2px 6px;pointer-events:none}
+.secret-box.copyable:hover{border-color:rgba(129,140,248,.55);background:rgba(129,140,248,.08)}
+.secret-box.copyable:hover::after{color:#c7d2fe;border-color:rgba(129,140,248,.45);background:rgba(129,140,248,.16)}
+.secret-box.copied{border-color:rgba(52,211,153,.6)}
+.secret-box.copied::after{content:"已复制";color:#6ee7b7;border-color:rgba(52,211,153,.45);background:rgba(52,211,153,.14)}
 .chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);cursor:pointer;user-select:none}
 .chk input{width:16px;height:16px;accent-color:#818cf8}
 </style>
@@ -285,22 +294,22 @@ export function adminPage({ user, site, stats, days, apps, users, settings }) {
 <div class="modal-mask" id="modalSecret">
   <div class="card modal card-pad" style="max-width:560px">
     <h3 style="margin:0 0 6px;font-size:17px">应用凭据</h3>
-    <p style="color:var(--muted);font-size:13px;margin:0 0 16px">请妥善保存 client_secret，关闭后不会再次完整展示。</p>
+    <p style="color:var(--muted);font-size:13px;margin:0 0 16px">点击任意一项可直接复制。</p>
     <div class="field">
       <label>Client ID</label>
-      <div class="secret-box" id="sec-id"></div>
+      <div class="secret-box copyable" id="sec-id" data-copy-label="Client ID"></div>
     </div>
     <div class="field">
       <label>Client Secret</label>
-      <div class="secret-box" id="sec-secret"></div>
+      <div class="secret-box copyable" id="sec-secret" data-copy-label="Client Secret"></div>
     </div>
     <div class="field">
       <label>授权地址</label>
-      <div class="secret-box" id="sec-url" style="color:#c7d2fe"></div>
+      <div class="secret-box copyable" id="sec-url" style="color:#c7d2fe" data-copy-label="授权地址"></div>
     </div>
     <div style="display:flex;gap:9px;margin-top:6px">
       <button class="btn btn-ghost" id="copyCred" style="flex:1">复制全部</button>
-      <button class="btn btn-primary" data-close="modalSecret" style="flex:1">我已保存</button>
+      <button class="btn btn-primary" data-close="modalSecret" style="flex:1">关闭</button>
     </div>
   </div>
 </div>
@@ -319,7 +328,7 @@ ${toastScript()}
     $$('[data-pane]').forEach(p => p.classList.toggle('on', p.dataset.pane === b.dataset.tab));
   }));
 
-  const APPS = ${JSON.stringify(apps.map((a) => ({ id: a.id, name: a.name, description: a.description || '', homepage: a.homepage || '', icon: a.icon || '', redirect_uris: a.redirect_uris || '', scopes: a.scopes || '', is_active: Number(a.is_active), client_id: a.client_id, client_secret: a.client_secret })))};
+  const APPS = ${JSON.stringify(apps.map((a) => ({ id: a.id, name: a.name, description: a.description || '', homepage: a.homepage || '', icon: a.icon || '', redirect_uris: a.redirect_uris || '', scopes: a.scopes || '', is_active: Number(a.is_active), client_id: a.client_id })))};
 
   const showCred = (id, secret) => {
     $('#sec-id').textContent = id;
@@ -331,6 +340,28 @@ ${toastScript()}
     };
     openModal('modalSecret');
   };
+
+  // 点击任意凭据行直接复制
+  $$('#modalSecret .copyable').forEach(el => el.addEventListener('click', async () => {
+    const text = el.textContent;
+    if (!text) return;
+    const ok = await copyText(text);
+    if (!ok) return toast('复制失败', 'err');
+    el.classList.add('copied');
+    setTimeout(() => el.classList.remove('copied'), 1200);
+    toast('已复制 ' + (el.dataset.copyLabel || '内容'));
+  }));
+
+  // 查看已有应用的凭据（无需重置）
+  $$('[data-app-cred]').forEach(b => b.addEventListener('click', async () => {
+    const a = APPS.find(x => String(x.id) === b.dataset.appCred);
+    if (!a) return;
+    b.disabled = true;
+    const { data } = await api('/api/admin/apps/' + a.id + '/secret');
+    b.disabled = false;
+    if (data.ok) showCred(data.client_id, data.client_secret);
+    else toast(data.error || '读取凭据失败', 'err');
+  }));
 
   // 新建
   $('#newAppBtn').addEventListener('click', () => {

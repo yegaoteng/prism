@@ -183,6 +183,22 @@ export async function apiAdminAppUpdate(request, env, id) {
   return json({ ok: true });
 }
 
+/* ============ 查看密钥（管理员随时可读） ============ */
+export async function apiAdminAppSecret(request, env, id) {
+  const db = env.DB;
+  const { error } = await requireAdmin(request, env);
+  if (error) return error;
+  const app = await one(db, 'SELECT id, client_id, client_secret, name FROM apps WHERE id = ?', id);
+  if (!app) return ERR('应用不存在', 404);
+  return json({
+    ok: true,
+    id: app.id,
+    name: app.name,
+    client_id: app.client_id,
+    client_secret: app.client_secret,
+  });
+}
+
 /* ============ 重置密钥 ============ */
 export async function apiAdminAppRotate(request, env, id) {
   const db = env.DB;

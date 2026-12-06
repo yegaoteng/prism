@@ -212,11 +212,30 @@ assert(res.headers.get('Access-Control-Allow-Origin') === 'https://my.app', 'API
 res = await call('/api/admin/apps', { method: 'POST', body: { name: 'bad', redirect_uris: 'ftp://x/y' } });
 j = await res.json();
 assert(!j.ok, '非法回调地址被拒绝');
-
 res = await call('/api/admin/users');
 j = await res.json();
 assert(j.ok && j.total === 1, '用户列表可用');
 assert(j.items[0].last_ip === '1.2.3.4', '记录用户 IP');
+
+/* ---------- 7.1 管理：随时查看密钥 ---------- */
+const appList = await (await call('/api/admin/apps')).json();
+const APP_ID = appList.items[0].id;
+
+res = await call(`/api/admin/apps/${APP_ID}/secret`);
+j = await res.json();
+assert(j.ok && j.client_id === CLIENT_ID, '可随时读取 client_id');
+assert(j.client_secret === CLIENT_SECRET, '不重置也能看到完整 client_secret');
+
+res = await call('/api/admin/apps/999999/secret');
+assert(res.status === 404, '不存在的应用读取密钥返回 404');
+
+/* 后台页面不再直接下发密钥明文 */
+res = await call('/admin');
+html = await res.text();
+assert(res.status === 200 && html.includes('data-app-cred'), '后台提供「凭据」入口');
+assert(!html.includes(CLIENT_SECRET), '后台页面 HTML 不含密钥明文');
+assert(html.includes('重置密钥'), '保留重置密钥按钮');
+
 
 /* ---------- 8. OAuth 授权页 ---------- */
 log('\n[8] OAuth 授权流程');
@@ -233,6 +252,8 @@ assert(res.status === 200 && html.includes('测试应用'), '授权页展示应�
 assert(html.includes('🐾Seal Blue'), '授权页展示当前账号');
 assert(html.includes('确认授权') && html.includes('取消'), '授权页含确认/取消按钮');
 assert(html.includes('https://my.app/callback'), '授权页展示回调地址');
+assert(!html.includes('你可以随时在仪表板中撤销该授权'), '授权页不含按钮下方那行说明小字');
+assert(!html.includes('将可以读取上述信息'), '授权页不含多余提示文案');
 
 res = await call('/oauth/authorize/confirm', { method: 'POST', body: { client_id: CLIENT_ID, redirect_uri: 'https://evil.com/cb', action: 'allow' } });
 j = await res.json();

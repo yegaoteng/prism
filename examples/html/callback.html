@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>登录中…</title>
+  <style>
+    body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.7 system-ui,-apple-system,sans-serif;
+         background:radial-gradient(1200px 600px at 20% 0%,#1e1b4b,#0b1020 60%);color:#e9edf7}
+    .box{text-align:center;max-width:420px;padding:24px}
+    .spin{width:26px;height:26px;border:3px solid rgba(255,255,255,.15);border-top-color:#6366f1;
+          border-radius:50%;animation:r .8s linear infinite;margin:0 auto 14px}
+    @keyframes r{to{transform:rotate(360deg)}}
+    .err{color:#fb7185}
+    a{color:#818cf8}
+    .code{display:inline-block;padding:2px 6px;border-radius:5px;background:rgba(255,255,255,.08);font-family:ui-monospace,monospace;font-size:12.5px}
+  </style>
+</head>
+<body>
+<div class="box">
+  <div class="spin" id="spin"></div>
+  <p id="msg">正在完成登录…</p>
+</div>
+
+<script>
+/* ================================================================
+   这个页面做的事：校验 state → 把 code 交给自己的后端 → 按结果跳转
+   前端永远不接触 client_secret
+   ================================================================ */
+const API_BASE = '';   // 同域留空；跨域填 'https://app.example.com'
+
+(async function main() {
+  const msg  = document.getElementById('msg');
+  const spin = document.getElementById('spin');
+
+  const params = new URLSearchParams(location.search);
+
+  function fail(html) {
+    if (spin) spin.remove();
+    msg.className = 'err';
+    msg.innerHTML = html;
+  }
+
+  /* ① 用户点了「拒绝」 */
+  const err = params.get('error');
+  if (err) {
+    const desc = params.get('error_description');
+    fail('你取消了授权。' + (desc ? '<br><span class="code">' + desc + '</span>' : '') +
+         '<br><a href="/">返回首页</a>');
+    return;
+  }
+
+  const code  = params.get('code');
+  const state = params.get('state');
+  let saved = null;
+  try { saved = sessionStorage.getItem('oauth_state'); } catch (_) {}
+
+  /* ② 校验 state */
+  if (!code || !state || !saved || state !== saved) {
+    fail('登录状态校验失败，请重新登录。<br><a href="/">返回首页</a>');
+    return;
+  }
+  try { sessionStorage.removeItem('oauth_state'); } catch (_) {}   // 用掉就删
+
+  /* ③ 把 code 交给后端换 token */
+  try {
+    const res = await fetch(API_BASE + '/api/auth/callback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',                 // 带上你自己的会话 Cookie
+      body: JSON.stringify({ code }),
+    });
+
+    let data = {};
+    try { data = await res.json(); } catch (_) {}
+
+    if (!res.ok) {
+      fail('登录失败：' + (data.message || ('HTTP ' + res.status)));
+      return;
+    }
+
+    /* ④ 成功 → 用 replace，避免后退又触发一次回调 */
+    location.replace(data.redirect || '/dashboard');
+  } catch (e) {
+    fail('网络错误，请重试。');
+  }
+})();
+</script>
+</body>
+</html>

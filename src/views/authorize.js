@@ -59,7 +59,6 @@ export function authorizePage({ user, site, app, params, scopeList }) {
   word-break:break-all;line-height:1.6;margin-top:8px}
 .actions{display:flex;gap:10px;margin-top:20px}
 .actions .btn{flex:1}
-.warn{font-size:11.5px;color:var(--muted-2);margin-top:14px;line-height:1.75;text-align:center}
 </style>
 
 <div class="authz-wrap">
@@ -103,11 +102,6 @@ export function authorizePage({ user, site, app, params, scopeList }) {
         <div class="actions">
           <button class="btn btn-ghost" type="button" id="denyBtn">取消</button>
           <button class="btn btn-primary" type="button" id="allowBtn">${'确认授权'}</button>
-        </div>
-
-        <div class="warn">
-          授权后，${escapeHtml(app.name)} 将可以读取上述信息。<br>
-          你可以随时在仪表板中撤销该授权。
         </div>
       </div>
     </div>

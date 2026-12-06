@@ -1,0 +1,56 @@
+#!/bin/bash
+# 临时验证脚本：跑一遍 examples/nodejs/raw.mjs 的完整登录流程
+set -u
+cd "$(dirname "$0")/../examples/nodejs" || exit 1
+OUT=/tmp/al-php-test
+mkdir -p "$OUT"
+
+AUTH_ORIGIN=http://127.0.0.1:8900 \
+AUTH_CLIENT_ID=al_mock \
+AUTH_CLIENT_SECRET=sk_testsecret \
+AUTH_REDIRECT_URI=http://127.0.0.1:3901/auth/callback \
+PORT=3901 \
+SESSION_SECRET=testsecret123 \
+node raw.mjs > "$OUT/raw.log" 2>&1 &
+NODEPID=$!
+sleep 1.5
+
+J="$OUT/cj.txt"
+rm -f "$J"
+
+echo "--- 1. /auth/login -> 应 302 到认证中心 ---"
+curl -s -o /dev/null -w '  %{http_code} %{redirect_url}\n' -c "$J" -b "$J" http://127.0.0.1:3901/auth/login
+
+AUTHURL=$(curl -s -o /dev/null -w '%{redirect_url}' -c "$J" -b "$J" http://127.0.0.1:3901/auth/login)
+echo "--- 2. 认证中心 authorize -> 应 302 回 callback ---"
+CB=$(curl -s -o /dev/null -w '%{redirect_url}' "$AUTHURL")
+echo "  code 回调: $CB"
+
+echo "--- 3. callback -> 应 302 到 /dashboard ---"
+curl -s -o /dev/null -w '  %{http_code} %{redirect_url}\n' -c "$J" -b "$J" "$CB"
+
+echo "--- 4. /dashboard 内容 ---"
+BODY=$(curl -s -c "$J" -b "$J" http://127.0.0.1:3901/dashboard)
+echo "$BODY" | grep -o 'Seal' | head -1
+echo "$BODY" | grep -o 'seal@example.com' | head -1
+echo "$BODY" | grep -o 'id: 42' | head -1
+
+echo "--- 5. /auth/refresh（再取一次 userinfo） ---"
+curl -s -o /dev/null -w '  %{http_code}\n' -c "$J" -b "$J" http://127.0.0.1:3901/auth/refresh
+
+echo "--- 6. state 篡改应 400 ---"
+curl -s -o /dev/null -w '  %{http_code}\n' -c "$J" -b "$J" "http://127.0.0.1:3901/auth/callback?code=CODE_abc123&state=deadbeef"
+
+echo "--- 7. 撤销后 refresh 应回登录页 ---"
+curl -s -o /dev/null "http://127.0.0.1:8900/_revoke"
+curl -s -o /dev/null -w '  %{http_code} %{redirect_url}\n' -c "$J" -b "$J" http://127.0.0.1:3901/auth/refresh
+
+echo "--- 8. /auth/logout 应清 Cookie ---"
+curl -s -o /dev/null -w '  %{http_code} %{redirect_url}\n' -c "$J" -b "$J" http://127.0.0.1:3901/auth/logout
+
+echo "--- 服务端日志 ---"
+cat "$OUT/raw.log"
+
+kill $NODEPID 2>/dev/null
+wait $NODEPID 2>/dev/null
+echo "--- done ---"

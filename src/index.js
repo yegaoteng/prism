@@ -39,6 +39,7 @@ import {
   apiAdminAppCreate,
   apiAdminAppUpdate,
   apiAdminAppRotate,
+  apiAdminAppSecret,
   apiAdminAppDelete,
   apiAdminUsers,
   apiAdminUserBan,
@@ -122,6 +123,9 @@ async function route(request, env, ctx, path, method, url) {
 
   m = path.match(/^\/api\/admin\/apps\/(\d+)\/rotate$/);
   if (m && method === 'POST') return apiAdminAppRotate(request, env, m[1]);
+
+  m = path.match(/^\/api\/admin\/apps\/(\d+)\/secret$/);
+  if (m && method === 'GET') return apiAdminAppSecret(request, env, m[1]);
 
   m = path.match(/^\/api\/admin\/apps\/(\d+)\/delete$/);
   if (m && method === 'POST') return apiAdminAppDelete(request, env, m[1]);

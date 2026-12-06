@@ -1,0 +1,15 @@
+{
+  "name": "authlogin-node-example",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Auth Login 接入示例（Express）",
+  "scripts": {
+    "start": "node --env-file=.env server.js",
+    "check": "node --check auth.js && node --check server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "express-session": "^1.18.0"
+  }
+}
